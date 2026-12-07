@@ -24,7 +24,6 @@ body, html {
   display: none !important;
 }
 
-/* Overlays */
 .overlay {
   position: fixed;
   inset: 0;
@@ -59,13 +58,12 @@ body, html {
   margin-top: 6px;
 }
 
-/* Track Cards Grid */
 .track-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 18px;
   width: 100%;
-  max-width: 1200px;
+  max-width: 1240px;
   margin-bottom: 28px;
 }
 
@@ -136,7 +134,6 @@ body, html {
   color: #d0d8ee;
 }
 
-/* HUD */
 #hud {
   position: fixed;
   inset: 0;
@@ -167,9 +164,9 @@ body, html {
 }
 
 .hud-label {
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   font-weight: 800;
-  letter-spacing: 2px;
+  letter-spacing: 1.8px;
   color: #9aa7c7;
 }
 
@@ -185,7 +182,7 @@ body, html {
 }
 
 #item-box {
-  min-width: 150px;
+  min-width: 165px;
   border-color: #00e5ff;
 }
 
@@ -225,10 +222,17 @@ body, html {
   color: #ffffff;
 }
 
+.drift-wrapper {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
 #drift-meter-container {
-  width: 220px;
-  height: 16px;
-  background: rgba(0, 0, 0, 0.65);
+  width: 240px;
+  height: 18px;
+  background: rgba(0, 0, 0, 0.7);
   border-radius: 10px;
   border: 2px solid rgba(255, 255, 255, 0.25);
   overflow: hidden;
@@ -237,11 +241,10 @@ body, html {
 #drift-meter {
   width: 0%;
   height: 100%;
-  background: linear-gradient(90deg, #00e5ff, #ffce00, #ff2a55);
-  transition: width 0.05s linear;
+  background: #00e5ff;
+  transition: width 0.05s linear, background-color 0.15s ease;
 }
 
-/* Finish Card */
 .finish-card {
   background: rgba(18, 24, 46, 0.95);
   border: 2px solid #ffce00;
