@@ -8,7 +8,6 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 </head>
 <body>
-  <!-- 3D Viewport -->
   <div id="game-container"></div>
 
   <!-- Main Menu / Track Selection -->
@@ -18,16 +17,14 @@
       <p>CHOOSE YOUR CIRCUIT</p>
     </div>
 
-    <div class="track-grid" id="track-grid">
-      <!-- Track cards injected by main.js -->
-    </div>
+    <div class="track-grid" id="track-grid"></div>
 
     <div class="controls-info">
       <span><strong>W / UP:</strong> Accelerate</span>
       <span><strong>S / DOWN:</strong> Brake / Reverse</span>
-      <span><strong>A / D or LEFT / RIGHT:</strong> Steer</span>
-      <span><strong>SPACE:</strong> Drift & Mini-Turbo</span>
-      <span><strong>E / SHIFT:</strong> Use Item</span>
+      <span><strong>A / D or ARROWS:</strong> Steer</span>
+      <span><strong>HOLD SHIFT + TURN:</strong> Drift & Mini-Turbo</span>
+      <span><strong>E / SPACE:</strong> Use Item</span>
     </div>
   </div>
 
@@ -40,7 +37,7 @@
       </div>
 
       <div class="hud-box" id="item-box">
-        <span class="hud-label">ITEM</span>
+        <span class="hud-label">ITEM (E / SPACE)</span>
         <div id="hud-item">NONE</div>
       </div>
 
@@ -50,7 +47,6 @@
       </div>
     </div>
 
-    <!-- Countdown / Status Banner -->
     <div id="center-banner" class="hidden">3</div>
 
     <div class="hud-bottom">
@@ -58,8 +54,11 @@
         <span id="hud-speed">0</span>
         <span class="hud-label">KM/H</span>
       </div>
-      <div id="drift-meter-container">
-        <div id="drift-meter"></div>
+      <div class="drift-wrapper">
+        <span class="hud-label" id="drift-label">DRIFT BOOST (SHIFT)</span>
+        <div id="drift-meter-container">
+          <div id="drift-meter"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -77,7 +76,6 @@
     </div>
   </div>
 
-  <!-- Game Scripts -->
   <script src="js/audio.js"></script>
   <script src="js/tracks.js"></script>
   <script src="js/racers.js"></script>
