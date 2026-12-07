@@ -1,10 +1,11 @@
-// Procedural Web Audio API Synthesizer for Engine, Drift, Items & Countdown
+// Procedural Web Audio API Synthesizer for Engine, Tire Screech Drift, Items & Countdown
 class SoundEngine {
   constructor() {
     this.ctx = null;
     this.engineOsc = null;
     this.engineGain = null;
-    this.isMuted = false;
+    this.driftOsc = null;
+    this.driftGain = null;
   }
 
   init() {
@@ -19,28 +20,48 @@ class SoundEngine {
     this.engineOsc.frequency.value = 55;
     this.engineGain.gain.value = 0.0;
 
-    // Lowpass filter to make engine sound warm
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.value = 260;
+    filter.frequency.value = 280;
 
     this.engineOsc.connect(filter);
     filter.connect(this.engineGain);
     this.engineGain.connect(this.ctx.destination);
     this.engineOsc.start();
+
+    // Drift Tire Screech Synth
+    this.driftOsc = this.ctx.createOscillator();
+    this.driftGain = this.ctx.createGain();
+    this.driftOsc.type = 'triangle';
+    this.driftOsc.frequency.value = 340;
+    this.driftGain.gain.value = 0.0;
+
+    this.driftOsc.connect(this.driftGain);
+    this.driftGain.connect(this.ctx.destination);
+    this.driftOsc.start();
   }
 
-  updateEngine(speedRatio, isBoat, isRacing) {
+  updateEngine(speedRatio, isBoat, isRacing, isDrifting, driftLevel) {
     if (!this.ctx || !this.engineOsc) return;
     if (!isRacing) {
       this.engineGain.gain.setTargetAtTime(0.0, this.ctx.currentTime, 0.1);
+      this.driftGain.gain.setTargetAtTime(0.0, this.ctx.currentTime, 0.05);
       return;
     }
+
     const baseFreq = isBoat ? 42 : 58;
-    const maxFreq = isBoat ? 135 : 195;
+    const maxFreq = isBoat ? 140 : 210;
     const targetFreq = baseFreq + Math.abs(speedRatio) * (maxFreq - baseFreq);
     this.engineOsc.frequency.setTargetAtTime(targetFreq, this.ctx.currentTime, 0.08);
     this.engineGain.gain.setTargetAtTime(0.05, this.ctx.currentTime, 0.1);
+
+    if (isDrifting) {
+      const screechFreq = driftLevel === 2 ? 520 : 390;
+      this.driftOsc.frequency.setTargetAtTime(screechFreq, this.ctx.currentTime, 0.05);
+      this.driftGain.gain.setTargetAtTime(0.035, this.ctx.currentTime, 0.05);
+    } else {
+      this.driftGain.gain.setTargetAtTime(0.0, this.ctx.currentTime, 0.06);
+    }
   }
 
   playTone(freq, type = 'sine', duration = 0.18, volume = 0.15) {
@@ -58,6 +79,10 @@ class SoundEngine {
     osc.stop(this.ctx.currentTime + duration);
   }
 
+  playHop() {
+    this.playTone(240, 'sine', 0.12, 0.14);
+  }
+
   playCountdown(isGo = false) {
     this.playTone(isGo ? 880 : 440, 'triangle', isGo ? 0.45 : 0.2, 0.2);
   }
@@ -67,19 +92,19 @@ class SoundEngine {
     setTimeout(() => this.playTone(880, 'sine', 0.18, 0.15), 80);
   }
 
-  playBoost() {
+  playBoost(isSuper = false) {
     if (!this.ctx) return;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
     osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(160, this.ctx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(520, this.ctx.currentTime + 0.45);
-    gain.gain.setValueAtTime(0.16, this.ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.5);
+    osc.frequency.setValueAtTime(isSuper ? 210 : 160, this.ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(isSuper ? 680 : 500, this.ctx.currentTime + 0.5);
+    gain.gain.setValueAtTime(0.18, this.ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.55);
     osc.connect(gain);
     gain.connect(this.ctx.destination);
     osc.start();
-    osc.stop(this.ctx.currentTime + 0.5);
+    osc.stop(this.ctx.currentTime + 0.55);
   }
 
   playHit() {
