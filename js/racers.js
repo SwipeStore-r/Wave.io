@@ -1,4 +1,4 @@
-// 3D Kart & Boat Racer Controller (Player + AI)
+// Realistic Kart & Speedboat Physics with Lateral Grip, Suspension Tilt & Shift-Key Drifting
 class Racer {
   constructor(options) {
     this.name = options.name;
@@ -6,20 +6,35 @@ class Racer {
     this.isPlayer = options.isPlayer || false;
     this.vehicleType = options.vehicleType || 'kart';
     this.laneOffset = options.laneOffset || 0;
-    this.aiSpeedFactor = options.aiSpeedFactor || 0.92;
+    this.aiSpeedFactor = options.aiSpeedFactor || 0.93;
 
+    this.wheels = [];
+    this.frontWheelPivots = [];
+    this.chassisGroup = new THREE.Group();
     this.mesh = this.createVehicleMesh();
+
+    // Physics State
     this.position = new THREE.Vector3();
+    this.velocity = new THREE.Vector3();
     this.heading = 0;
+    this.angularVelocity = 0;
     this.speed = 0;
-    this.maxSpeed = 58;
-    this.driftCharge = 0;
+    this.maxSpeed = 68;
+
+    // Drifting State (Shift + Turn)
     this.isDrifting = false;
+    this.driftDir = 0; // +1 left, -1 right
+    this.driftCharge = 0; // 0 -> 1.0 (0.45 = Stage 1 Blue, 0.85 = Stage 2 Orange)
+    this.hopOffset = 0;
+    this.hopVel = 0;
+
+    // Timers & Items
     this.boostTimer = 0;
+    this.isSuperBoost = false;
     this.spinTimer = 0;
     this.heldItem = null;
 
-    // Lap & Spline Progress Tracking
+    // Lap & Spline Progress
     this.lap = 1;
     this.splineT = 0;
     this.totalProgress = 0;
@@ -28,77 +43,105 @@ class Racer {
   }
 
   createVehicleMesh() {
-    const group = new THREE.Group();
+    const root = new THREE.Group();
+    this.chassisGroup = new THREE.Group();
+    root.add(this.chassisGroup);
 
     if (this.vehicleType === 'boat') {
-      // Sleek 3D Speedboat Hull
-      const hullGeo = new THREE.BoxGeometry(2.3, 0.9, 4.4);
-      const hullMat = new THREE.MeshStandardMaterial({ color: this.color, roughness: 0.3 });
-      const hull = new THREE.Mesh(hullGeo, hullMat);
-      hull.position.y = 0.55;
+      // Detailed 3D Speedboat Hull
+      const hullMat = new THREE.MeshStandardMaterial({ color: this.color, roughness: 0.25, metalness: 0.2 });
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.95, 4.8), hullMat);
+      hull.position.y = 0.6;
       hull.castShadow = true;
 
-      const bowGeo = new THREE.ConeGeometry(1.15, 1.8, 4);
-      const bow = new THREE.Mesh(bowGeo, hullMat);
+      const bow = new THREE.Mesh(new THREE.ConeGeometry(1.25, 2.0, 4), hullMat);
       bow.rotation.x = Math.PI / 2;
       bow.rotation.y = Math.PI / 4;
-      bow.position.set(0, 0.55, 2.9);
+      bow.position.set(0, 0.6, 3.2);
+
+      const deckStripe = new THREE.Mesh(
+        new THREE.BoxGeometry(1.1, 0.12, 4.2),
+        new THREE.MeshStandardMaterial({ color: 0xffffff })
+      );
+      deckStripe.position.set(0, 1.1, 0.2);
 
       const windshield = new THREE.Mesh(
-        new THREE.BoxGeometry(1.7, 0.55, 0.9),
-        new THREE.MeshStandardMaterial({ color: 0x111111, metalness: 0.9, roughness: 0.1 })
+        new THREE.BoxGeometry(1.8, 0.6, 1.0),
+        new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.9, roughness: 0.1 })
       );
-      windshield.position.set(0, 1.15, 0.8);
+      windshield.position.set(0, 1.25, 0.9);
 
-      group.add(hull, bow, windshield);
+      this.chassisGroup.add(hull, bow, deckStripe, windshield);
     } else {
-      // 3D Racing Kart Chassis
-      const bodyGeo = new THREE.BoxGeometry(2.2, 0.75, 3.6);
-      const bodyMat = new THREE.MeshStandardMaterial({ color: this.color, roughness: 0.35 });
-      const body = new THREE.Mesh(bodyGeo, bodyMat);
-      body.position.y = 0.65;
+      // Detailed 3D Racing Kart Chassis
+      const bodyMat = new THREE.MeshStandardMaterial({ color: this.color, roughness: 0.3, metalness: 0.15 });
+      const body = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.72, 3.8), bodyMat);
+      body.position.y = 0.68;
       body.castShadow = true;
 
-      // Spoiler Wing
+      const noseCone = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.52, 1.1), bodyMat);
+      noseCone.position.set(0, 0.58, 2.1);
+
+      const frontBumper = new THREE.Mesh(
+        new THREE.BoxGeometry(2.4, 0.28, 0.35),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b })
+      );
+      frontBumper.position.set(0, 0.45, 2.65);
+
       const spoiler = new THREE.Mesh(
-        new THREE.BoxGeometry(2.3, 0.2, 0.6),
+        new THREE.BoxGeometry(2.4, 0.22, 0.65),
         new THREE.MeshStandardMaterial({ color: 0x111111 })
       );
-      spoiler.position.set(0, 1.35, -1.5);
+      spoiler.position.set(0, 1.45, -1.65);
 
-      // 4 Wheels
-      const wheelGeo = new THREE.CylinderGeometry(0.48, 0.48, 0.42, 16);
-      const wheelMat = new THREE.MeshStandardMaterial({ color: 0x181818 });
-      const wheelPositions = [
-        [-1.2, 0.48, 1.15],
-        [1.2, 0.48, 1.15],
-        [-1.2, 0.48, -1.15],
-        [1.2, 0.48, -1.15]
+      // Dual Exhaust Pipes
+      const pipeGeo = new THREE.CylinderGeometry(0.16, 0.18, 0.7, 10);
+      const pipeMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.85 });
+      const pipeL = new THREE.Mesh(pipeGeo, pipeMat);
+      pipeL.rotation.x = Math.PI / 2.4;
+      pipeL.position.set(-0.55, 0.95, -2.0);
+      const pipeR = pipeL.clone();
+      pipeR.position.x = 0.55;
+
+      this.chassisGroup.add(body, noseCone, frontBumper, spoiler, pipeL, pipeR);
+
+      // 4 Wheels (Front wheels pivot when steering)
+      const wheelGeo = new THREE.CylinderGeometry(0.52, 0.52, 0.46, 18);
+      const wheelMat = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.8 });
+
+      const wheelSpecs = [
+        { x: -1.32, y: 0.52, z: 1.25, front: true },
+        { x: 1.32, y: 0.52, z: 1.25, front: true },
+        { x: -1.36, y: 0.56, z: -1.25, front: false },
+        { x: 1.36, y: 0.56, z: -1.25, front: false }
       ];
-      wheelPositions.forEach(pos => {
+
+      wheelSpecs.forEach(spec => {
+        const pivot = new THREE.Group();
+        pivot.position.set(spec.x, spec.y, spec.z);
         const w = new THREE.Mesh(wheelGeo, wheelMat);
         w.rotation.z = Math.PI / 2;
-        w.position.set(pos[0], pos[1], pos[2]);
-        group.add(w);
+        pivot.add(w);
+        root.add(pivot);
+        this.wheels.push(w);
+        if (spec.front) this.frontWheelPivots.push(pivot);
       });
-
-      group.add(body, spoiler);
     }
 
-    // Driver Helmet
+    // Driver Helmet & Visor
     const helmet = new THREE.Mesh(
-      new THREE.SphereGeometry(0.55, 16, 16),
+      new THREE.SphereGeometry(0.56, 16, 16),
       new THREE.MeshStandardMaterial({ color: 0xffffff })
     );
-    helmet.position.set(0, 1.45, -0.1);
+    helmet.position.set(0, 1.48, -0.15);
     const visor = new THREE.Mesh(
-      new THREE.BoxGeometry(0.75, 0.25, 0.4),
-      new THREE.MeshStandardMaterial({ color: 0x00e5ff })
+      new THREE.BoxGeometry(0.78, 0.25, 0.42),
+      new THREE.MeshStandardMaterial({ color: 0x00e5ff, metalness: 0.6 })
     );
-    visor.position.set(0, 1.48, 0.35);
+    visor.position.set(0, 1.5, 0.32);
 
-    group.add(helmet, visor);
-    return group;
+    this.chassisGroup.add(helmet, visor);
+    return root;
   }
 
   resetOnTrack(curve, startT, offset) {
@@ -107,11 +150,17 @@ class Racer {
     const right = new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(0, 1, 0)).normalize();
 
     this.position.copy(pt).addScaledVector(right, offset);
+    this.velocity.set(0, 0, 0);
     this.heading = Math.atan2(tangent.x, tangent.z);
+    this.angularVelocity = 0;
     this.speed = 0;
-    this.driftCharge = 0;
     this.isDrifting = false;
+    this.driftDir = 0;
+    this.driftCharge = 0;
+    this.hopOffset = 0;
+    this.hopVel = 0;
     this.boostTimer = 0;
+    this.isSuperBoost = false;
     this.spinTimer = 0;
     this.heldItem = null;
     this.lap = 1;
@@ -119,88 +168,170 @@ class Racer {
     this.totalProgress = startT - 1;
     this.finished = false;
 
-    this.syncMesh();
+    this.syncMesh(0, 0);
   }
 
-  syncMesh() {
+  syncMesh(dt, steerInput) {
     this.mesh.position.copy(this.position);
+    this.mesh.position.y += this.hopOffset;
     this.mesh.rotation.y = this.heading;
+
+    // Visual drift yaw angle so kart visibly slides sideways into corners
+    const visualSlipYaw = this.isDrifting ? this.driftDir * 0.28 : 0;
+    this.chassisGroup.rotation.y += (visualSlipYaw - this.chassisGroup.rotation.y) * Math.min(1, dt * 12);
+
+    // Body roll when turning / drifting
+    const targetRoll = -(steerInput || 0) * 0.08 - (this.isDrifting ? this.driftDir * 0.09 : 0);
+    this.chassisGroup.rotation.z += (targetRoll - this.chassisGroup.rotation.z) * Math.min(1, dt * 10);
+
+    // Wheel spin & front steering
+    this.wheels.forEach(w => {
+      w.rotation.x += this.speed * dt * 1.4;
+    });
+    this.frontWheelPivots.forEach(p => {
+      p.rotation.y = (steerInput || 0) * 0.42;
+    });
+
     if (this.vehicleType === 'boat') {
-      // Gentle wave bobbing
-      this.mesh.position.y += Math.sin(performance.now() * 0.006 + this.laneOffset) * 0.12;
+      this.mesh.position.y += Math.sin(performance.now() * 0.006 + this.laneOffset) * 0.14;
     }
   }
 
   update(dt, curve, trackConfig, input, allRacers, hazards) {
     if (this.spinTimer > 0) {
       this.spinTimer -= dt;
-      this.heading += dt * 12;
-      this.speed *= 0.92;
-      this.syncMesh();
+      this.heading += dt * 13;
+      this.velocity.multiplyScalar(0.92);
+      this.position.addScaledVector(this.velocity, dt);
+      this.speed = this.velocity.length();
+      this.syncMesh(dt, 0);
       return;
     }
 
     if (this.boostTimer > 0) {
       this.boostTimer -= dt;
+      if (this.boostTimer <= 0) this.isSuperBoost = false;
     }
 
-    const effectiveMax = this.boostTimer > 0 ? this.maxSpeed * 1.42 : this.maxSpeed;
+    // Hop physics when starting a drift
+    if (this.hopOffset > 0 || this.hopVel !== 0) {
+      this.hopOffset += this.hopVel * dt;
+      this.hopVel -= 28 * dt;
+      if (this.hopOffset <= 0) {
+        this.hopOffset = 0;
+        this.hopVel = 0;
+      }
+    }
+
+    const boostMult = this.boostTimer > 0 ? (this.isSuperBoost ? 1.48 : 1.32) : 1.0;
+    const effectiveMax = this.maxSpeed * boostMult;
+    let steerInput = 0;
 
     if (this.isPlayer && !this.finished) {
-      this.updatePlayerControls(dt, input, effectiveMax, allRacers, hazards);
+      steerInput = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+      this.updatePlayerPhysics(dt, input, steerInput, effectiveMax, allRacers, hazards);
     } else {
       this.updateAI(dt, curve, effectiveMax);
     }
 
-    // Move forward
-    const forward = new THREE.Vector3(Math.sin(this.heading), 0, Math.cos(this.heading));
-    this.position.addScaledVector(forward, this.speed * dt);
-
-    // Snap height to track & keep inside track boundaries
     this.constrainToTrack(curve, trackConfig.roadWidth);
-    this.syncMesh();
+    this.syncMesh(dt, steerInput);
   }
 
-  updatePlayerControls(dt, input, effectiveMax, allRacers, hazards) {
-    const accel = 36;
-    const brake = 48;
-    const drag = 14;
+  updatePlayerPhysics(dt, input, steerInput, effectiveMax, allRacers, hazards) {
+    const forwardDir = new THREE.Vector3(Math.sin(this.heading), 0, Math.cos(this.heading));
+    const rightDir = new THREE.Vector3(Math.cos(this.heading), 0, -Math.sin(this.heading));
+
+    // Decompose current velocity into forward speed and lateral slip speed
+    let forwardSpeed = this.velocity.dot(forwardDir);
+    let lateralSpeed = this.velocity.dot(rightDir);
+
+    // Engine Acceleration & Braking Curve
+    const accelForce = forwardSpeed < 25 ? 46 : 34;
+    const brakeForce = 56;
+    const rollingDrag = 0.985;
 
     if (input.forward) {
-      this.speed = Math.min(effectiveMax, this.speed + accel * dt);
+      forwardSpeed += accelForce * dt;
     } else if (input.backward) {
-      this.speed = Math.max(-18, this.speed - brake * dt);
+      forwardSpeed -= brakeForce * dt;
     } else {
-      if (this.speed > 0) this.speed = Math.max(0, this.speed - drag * dt);
-      if (this.speed < 0) this.speed = Math.min(0, this.speed + drag * dt);
+      forwardSpeed *= Math.pow(rollingDrag, dt * 60);
     }
 
     if (this.boostTimer > 0) {
-      this.speed = Math.max(this.speed, effectiveMax * 0.95);
+      forwardSpeed = Math.max(forwardSpeed, effectiveMax * 0.94);
     }
+    forwardSpeed = Math.max(-22, Math.min(effectiveMax, forwardSpeed));
 
-    // Steering & Drifting
-    const steerInput = (input.left ? 1 : 0) - (input.right ? 1 : 0);
-    if (input.drift && Math.abs(steerInput) > 0 && this.speed > 24 && this.vehicleType === 'kart') {
+    // Initiate Drift: Must be holding SHIFT + Turning while moving fast in a Kart
+    if (
+      input.drift &&
+      !this.isDrifting &&
+      Math.abs(steerInput) > 0 &&
+      forwardSpeed > 26 &&
+      this.vehicleType === 'kart'
+    ) {
       this.isDrifting = true;
-      this.driftCharge = Math.min(1, this.driftCharge + dt * 0.75);
-      this.heading += steerInput * 2.35 * dt;
-    } else {
-      if (this.isDrifting && this.driftCharge > 0.45) {
-        // Release Mini-Turbo!
-        this.boostTimer = 1.1;
-        window.soundEngine.playBoost();
-      }
-      this.isDrifting = false;
+      this.driftDir = Math.sign(steerInput);
       this.driftCharge = 0;
-      const turnRate = this.vehicleType === 'boat' ? 1.65 : 1.95;
-      const reverseFactor = this.speed >= 0 ? 1 : -1;
-      if (Math.abs(this.speed) > 1) {
-        this.heading += steerInput * turnRate * reverseFactor * dt;
-      }
+      this.hopVel = 5.5;
+      window.soundEngine.playHop();
     }
 
-    // Use Held Item
+    // Active Drifting vs Normal Steering
+    if (this.isDrifting) {
+      if (!input.drift || forwardSpeed < 18) {
+        // Released SHIFT: Trigger Mini-Turbo if charged!
+        if (this.driftCharge >= 0.85) {
+          this.boostTimer = 1.65;
+          this.isSuperBoost = true;
+          window.soundEngine.playBoost(true);
+        } else if (this.driftCharge >= 0.4) {
+          this.boostTimer = 1.05;
+          this.isSuperBoost = false;
+          window.soundEngine.playBoost(false);
+        }
+        this.isDrifting = false;
+        this.driftDir = 0;
+        this.driftCharge = 0;
+      } else {
+        // Charge drift turbo faster when steering deeper into the turn
+        const sharpen = steerInput === this.driftDir ? 1.35 : 0.75;
+        this.driftCharge = Math.min(1.0, this.driftCharge + dt * 0.55 * sharpen);
+
+        // Smooth wide-to-tight drift angular turn rate
+        const driftTurnRate = (this.driftDir * 1.65 + steerInput * 0.75);
+        this.heading += driftTurnRate * dt;
+
+        // Controlled outward drift slide (lower lateral grip so kart sweeps around corners)
+        lateralSpeed *= Math.pow(0.92, dt * 60);
+      }
+    } else {
+      // Normal Steering with Speed-Sensitive Turn Radius
+      const speedFactor = Math.min(1, Math.abs(forwardSpeed) / 18);
+      const baseTurn = this.vehicleType === 'boat' ? 1.7 : 2.15;
+      const reverseSign = forwardSpeed >= -0.5 ? 1 : -1;
+      this.heading += steerInput * baseTurn * speedFactor * reverseSign * dt;
+
+      // High lateral tire grip (water has slightly looser grip for boats)
+      const grip = this.vehicleType === 'boat' ? 0.88 : 0.78;
+      lateralSpeed *= Math.pow(grip, dt * 60);
+    }
+
+    // Reconstruct world velocity from updated forward & lateral components
+    const newForward = new THREE.Vector3(Math.sin(this.heading), 0, Math.cos(this.heading));
+    const newRight = new THREE.Vector3(Math.cos(this.heading), 0, -Math.sin(this.heading));
+
+    this.velocity
+      .copy(newForward)
+      .multiplyScalar(forwardSpeed)
+      .addScaledVector(newRight, lateralSpeed);
+
+    this.position.addScaledVector(this.velocity, dt);
+    this.speed = forwardSpeed;
+
+    // Use Item (E or Space)
     if (input.useItem && this.heldItem) {
       this.activateItem(allRacers, hazards);
       input.useItem = false;
@@ -208,7 +339,7 @@ class Racer {
   }
 
   updateAI(dt, curve, effectiveMax) {
-    const lookAheadT = (this.splineT + 0.035) % 1;
+    const lookAheadT = (this.splineT + 0.025) % 1;
     const targetPt = curve.getPointAt(lookAheadT);
     const tangent = curve.getTangentAt(lookAheadT).normalize();
     const right = new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(0, 1, 0)).normalize();
@@ -219,9 +350,13 @@ class Racer {
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
 
-    this.heading += Math.max(-2.4 * dt, Math.min(2.4 * dt, diff * 4 * dt));
+    this.heading += Math.max(-2.5 * dt, Math.min(2.5 * dt, diff * 4.5 * dt));
     const targetSpeed = effectiveMax * this.aiSpeedFactor;
-    this.speed += (targetSpeed - this.speed) * 2.2 * dt;
+    this.speed += (targetSpeed - this.speed) * 2.4 * dt;
+
+    const forward = new THREE.Vector3(Math.sin(this.heading), 0, Math.cos(this.heading));
+    this.velocity.copy(forward).multiplyScalar(this.speed);
+    this.position.addScaledVector(this.velocity, dt);
   }
 
   activateItem(allRacers, hazards) {
@@ -229,10 +364,10 @@ class Racer {
     this.heldItem = null;
 
     if (item === 'TURBO MUSHROOM') {
-      this.boostTimer = 1.8;
-      if (this.isPlayer) window.soundEngine.playBoost();
+      this.boostTimer = 1.9;
+      this.isSuperBoost = true;
+      if (this.isPlayer) window.soundEngine.playBoost(true);
     } else if (item === 'HOMING SHELL') {
-      // Hit nearest racer ahead
       let target = null;
       let minDist = Infinity;
       allRacers.forEach(other => {
@@ -250,15 +385,15 @@ class Racer {
       }
     } else if (item === 'BANANA PEEL') {
       const behind = this.position.clone().add(
-        new THREE.Vector3(-Math.sin(this.heading) * 3.5, 0.3, -Math.cos(this.heading) * 3.5)
+        new THREE.Vector3(-Math.sin(this.heading) * 4.0, 0.3, -Math.cos(this.heading) * 4.0)
       );
       hazards.push(behind);
     }
   }
 
   constrainToTrack(curve, roadWidth) {
-    // Find closest sample on spline (160 samples for fast accuracy)
-    const samples = 160;
+    // High-resolution spline sampling for large maps
+    const samples = 300;
     let bestT = this.splineT;
     let minDistSq = Infinity;
 
@@ -274,7 +409,6 @@ class Racer {
       }
     }
 
-    // Track lap crossings
     const deltaT = bestT - this.splineT;
     if (deltaT < -0.65) {
       this.lap += 1;
@@ -289,19 +423,18 @@ class Racer {
     const tangent = curve.getTangentAt(bestT).normalize();
     const right = new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(0, 1, 0)).normalize();
 
-    // Smooth elevation match
-    this.position.y += (closestPt.y - this.position.y) * 0.25;
+    this.position.y += (closestPt.y - this.position.y) * 0.28;
 
-    // Lateral wall clamp
     const offsetVec = this.position.clone().sub(closestPt);
     const lateral = offsetVec.dot(right);
-    const maxLateral = roadWidth * 0.46;
+    const maxLateral = roadWidth * 0.47;
 
     if (Math.abs(lateral) > maxLateral) {
       const clamped = Math.sign(lateral) * maxLateral;
       this.position.x = closestPt.x + right.x * clamped;
       this.position.z = closestPt.z + right.z * clamped;
-      this.speed *= 0.94;
+      this.velocity.multiplyScalar(0.92);
+      this.speed *= 0.92;
     }
   }
 }
